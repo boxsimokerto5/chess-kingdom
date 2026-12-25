@@ -1,0 +1,6 @@
+{
+  "name": "Kerajaan Catur 3D",
+  "description": "Game catur 3D HD dengan karakter kartun berkostum kerajaan yang bergerak beranimasi, efek suara interaktif, dan kontrol kamera yang mudah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

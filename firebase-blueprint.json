@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "ChessRoom": {
+      "title": "ChessRoom",
+      "description": "An online 2-player 3D chess match room supporting both private Room ID invites and public Quick Match queues.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "Unique 6-character uppercase alphanumeric room code."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room creator (White player)."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public display name of the White player."
+        },
+        "guestUid": {
+          "type": ["string", "null"],
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the joining opponent (Black player), or null while waiting."
+        },
+        "guestName": {
+          "type": ["string", "null"],
+          "maxLength": 40,
+          "description": "Public display name of the Black player, or null while waiting."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished", "abandoned"],
+          "description": "Lifecycle state of the match."
+        },
+        "isPublicMatch": {
+          "type": "boolean",
+          "description": "True if listed in the random Quick Match queue; false for private Room ID games."
+        },
+        "fen": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 120,
+          "description": "Current Forsyth-Edwards Notation board state."
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["w", "b"],
+          "description": "Side to move: w (White/host) or b (Black/guest)."
+        },
+        "moveCount": {
+          "type": "integer",
+          "description": "Total half-moves or move number counter."
+        },
+        "lastMoveFrom": {
+          "type": ["string", "null"],
+          "maxLength": 2,
+          "pattern": "^[a-h][1-8]$",
+          "description": "Origin algebraic square of the last move."
+        },
+        "lastMoveTo": {
+          "type": ["string", "null"],
+          "maxLength": 2,
+          "pattern": "^[a-h][1-8]$",
+          "description": "Destination algebraic square of the last move."
+        },
+        "lastMovePiece": {
+          "type": ["string", "null"],
+          "enum": ["p", "n", "b", "r", "q", "k", null],
+          "description": "Piece type that moved last."
+        },
+        "lastMoveCaptured": {
+          "type": ["string", "null"],
+          "maxLength": 2,
+          "pattern": "^[a-h][1-8]$",
+          "description": "Square where a piece was captured on the last move, if any."
+        },
+        "lastMovePromotion": {
+          "type": ["string", "null"],
+          "enum": ["q", "r", "b", "n", null],
+          "description": "Promotion piece type if pawn promoted on the last move."
+        },
+        "winner": {
+          "type": ["string", "null"],
+          "enum": ["w", "b", "draw", null],
+          "description": "Final match outcome when finished."
+        },
+        "endReason": {
+          "type": ["string", "null"],
+          "enum": ["checkmate", "stalemate", "draw", "resign", null],
+          "description": "Reason the match ended."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostName",
+        "guestUid",
+        "guestName",
+        "status",
+        "isPublicMatch",
+        "fen",
+        "turn",
+        "moveCount",
+        "lastMoveFrom",
+        "lastMoveTo",
+        "lastMovePiece",
+        "lastMoveCaptured",
+        "lastMovePromotion",
+        "winner",
+        "endReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/ChessRoom"
+      },
+      "description": "Active and waiting 2-player online chess rooms indexed by 6-character room code."
+    }
+  }
+}

@@ -1,0 +1,184 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(roomId) {
+      return roomId is string && roomId.size() == 6 && roomId.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidSquare(sq) {
+      return sq is string && sq.size() == 2 && sq.matches('^[a-h][1-8]$');
+    }
+
+    function isValidChessRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'hostUid', 'hostName', 'guestUid', 'guestName',
+          'status', 'isPublicMatch', 'fen', 'turn', 'moveCount',
+          'lastMoveFrom', 'lastMoveTo', 'lastMovePiece', 'lastMoveCaptured',
+          'lastMovePromotion', 'winner', 'endReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hostUid', 'hostName', 'guestUid', 'guestName',
+          'status', 'isPublicMatch', 'fen', 'turn', 'moveCount',
+          'lastMoveFrom', 'lastMoveTo', 'lastMovePiece', 'lastMoveCaptured',
+          'lastMovePromotion', 'winner', 'endReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && (data.guestUid == null || isValidId(data.guestUid))
+        && (data.guestName == null || (data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 40))
+        && data.status in ['waiting', 'playing', 'finished', 'abandoned']
+        && data.isPublicMatch is bool
+        && data.fen is string && data.fen.size() >= 10 && data.fen.size() <= 120
+        && data.turn in ['w', 'b']
+        && data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 2000
+        && (data.lastMoveFrom == null || isValidSquare(data.lastMoveFrom))
+        && (data.lastMoveTo == null || isValidSquare(data.lastMoveTo))
+        && (data.lastMovePiece == null || data.lastMovePiece in ['p', 'n', 'b', 'r', 'q', 'k'])
+        && (data.lastMoveCaptured == null || isValidSquare(data.lastMoveCaptured))
+        && (data.lastMovePromotion == null || data.lastMovePromotion in ['q', 'r', 'b', 'n'])
+        && (data.winner == null || data.winner in ['w', 'b', 'draw'])
+        && (data.endReason == null || data.endReason in ['checkmate', 'stalemate', 'draw', 'resign'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isRoomParticipant(data) {
+      return request.auth.uid == data.hostUid || request.auth.uid == data.guestUid;
+    }
+
+    function isJoinAction() {
+      return existing().status == 'waiting'
+        && existing().guestUid == null
+        && request.auth.uid != existing().hostUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guestUid', 'guestName', 'status', 'updatedAt'
+        ])
+        && incoming().guestUid == request.auth.uid
+        && incoming().guestName is string
+        && incoming().status == 'playing';
+    }
+
+    function isMoveAction() {
+      return existing().status == 'playing'
+        && existing().guestUid != null
+        && (
+          (existing().turn == 'w' && request.auth.uid == existing().hostUid && incoming().turn == 'b') ||
+          (existing().turn == 'b' && request.auth.uid == existing().guestUid && incoming().turn == 'w')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fen', 'turn', 'moveCount',
+          'lastMoveFrom', 'lastMoveTo', 'lastMovePiece',
+          'lastMoveCaptured', 'lastMovePromotion',
+          'status', 'winner', 'endReason', 'updatedAt'
+        ])
+        && incoming().moveCount == existing().moveCount + 1
+        && incoming().lastMoveFrom != null
+        && incoming().lastMoveTo != null
+        && incoming().lastMovePiece != null
+        && incoming().status in ['playing', 'finished']
+        && (
+          (incoming().status == 'playing' && incoming().winner == null && incoming().endReason == null) ||
+          (incoming().status == 'finished' && incoming().winner in ['w', 'b', 'draw'] && incoming().endReason in ['checkmate', 'stalemate', 'draw'])
+        );
+    }
+
+    function isResignAction() {
+      return existing().status == 'playing'
+        && isRoomParticipant(existing())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'winner', 'endReason', 'updatedAt'
+        ])
+        && incoming().status == 'finished'
+        && incoming().endReason == 'resign'
+        && (
+          (request.auth.uid == existing().hostUid && incoming().winner == 'b') ||
+          (request.auth.uid == existing().guestUid && incoming().winner == 'w')
+        );
+    }
+
+    function isAbandonWaitingAction() {
+      return existing().status == 'waiting'
+        && request.auth.uid == existing().hostUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'updatedAt'
+        ])
+        && incoming().status == 'abandoned';
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && (
+          resource == null ||
+          isRoomParticipant(existing()) ||
+          existing().status == 'waiting'
+        );
+
+      allow list: if isVerifiedUser() && (
+        (existing().status == 'waiting' && existing().isPublicMatch == true) ||
+        existing().hostUid == request.auth.uid ||
+        existing().guestUid == request.auth.uid
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidChessRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == null
+        && incoming().guestName == null
+        && incoming().status == 'waiting'
+        && incoming().turn == 'w'
+        && incoming().moveCount == 0
+        && incoming().lastMoveFrom == null
+        && incoming().lastMoveTo == null
+        && incoming().lastMovePiece == null
+        && incoming().lastMoveCaptured == null
+        && incoming().lastMovePromotion == null
+        && incoming().winner == null
+        && incoming().endReason == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidChessRoom(incoming(), roomId)
+        && !(existing().status in ['finished', 'abandoned'])
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().isPublicMatch == existing().isPublicMatch
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isJoinAction() || isMoveAction() || isResignAction() || isAbandonWaitingAction());
+
+      allow delete: if false;
+    }
+  }
+}
